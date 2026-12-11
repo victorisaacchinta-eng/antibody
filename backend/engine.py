@@ -40,6 +40,14 @@ def _start_ms(v) -> float:
     return f if math.isfinite(f) else 0.0
 
 
+def _key_label(labels: dict, key: str, types: tuple = (str,)):
+    """A label used as a dict key or service name, or None when it is not one of types.
+    A list there would raise "unhashable type" halfway through a batch that is already
+    partly applied, or later in GET /api/traces/{id}."""
+    v = labels.get(key)
+    return v if isinstance(v, types) else None
+
+
 SIGNATURES = {
     "process_crash": ("restart", "Restart {s}", "Process crashed: exit 137, health checks refused"),
     "bad_deploy": ("rollback", "Roll back {s} from {ver} to {prev}", "5xx errors began right after a deploy"),
@@ -202,7 +210,7 @@ class Engine:
                 level = (e.get("level") or "INFO").upper()
                 msg = e.get("message") or ""
                 s.log_total += 1
-                target = labels.get("target")
+                target = _key_label(labels, "target")
                 if not target:
                     m = BLAME_RE.search(msg)
                     target = (m.group(1) or m.group(2)) if m else None
@@ -219,17 +227,18 @@ class Engine:
                 if level != "INFO":
                     self.recent_logs.append({"ts": ts, "service": svc, "level": level, "message": msg})
             elif kind == "trace":
-                tid = labels.get("trace_id")
+                tid = _key_label(labels, "trace_id")
                 if tid:
                     if tid not in self.traces:
                         self.traces[tid] = []
                         self.trace_ids.append(tid)
                         if len(self.trace_ids) > 80:
                             self.traces.pop(self.trace_ids.popleft(), None)
-                    self.traces[tid].append({"service": svc, "id": labels.get("span_id"),
-                                             "parent": labels.get("parent_span"), "start": _start_ms(labels.get("start_ms", 0.0)),
+                    self.traces[tid].append({"service": svc, "id": _key_label(labels, "span_id", (str, int)),
+                                             "parent": _key_label(labels, "parent_span", (str, int)),
+                                             "start": _start_ms(labels.get("start_ms", 0.0)),
                                              "dur": float(e.get("value", 0.0)), "status": labels.get("status", "ok")})
-                parent = labels.get("parent")
+                parent = _key_label(labels, "parent")
                 if parent:
                     self.edges[(parent, svc)] += 1
                 s.span_total += 1

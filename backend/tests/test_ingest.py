@@ -88,3 +88,31 @@ def test_trace_start_ms_is_stored_as_finite_float(fresh_engine, raw, stored):
     status, body = _request("GET", "/api/traces/t1")
     assert status == 200
     assert body["spans"][0]["start"] == stored
+
+
+@pytest.mark.parametrize("labels", [{"trace_id": ["t1"]}, {"trace_id": "t1", "parent": ["gateway"]},
+                                    {"trace_id": "t1", "span_id": ["s1"], "parent_span": {"id": "s0"}}])
+def test_unhashable_trace_labels_do_not_break_ingest_or_traces(fresh_engine, labels):
+    good = {"service": "api", "kind": "metric", "name": "cpu", "value": 50.0}
+    status, _ = _request("POST", "/api/ingest", json.dumps([{**_span("t1"), "labels": labels}, good]))
+    assert status == 200
+    assert main.engine.total_events == 2          # the whole batch was applied
+    status, body = _request("GET", "/api/traces")
+    assert status == 200
+    for t in body:
+        assert _request("GET", f"/api/traces/{t['id']}")[0] == 200
+
+
+def test_int_span_ids_still_build_the_waterfall(fresh_engine):
+    spans = [_span("t1", span_id=1, start_ms=0), {**_span("t1", parent_span=1, start_ms=2), "service": "db"}]
+    spans[1]["labels"]["span_id"] = 2
+    assert _request("POST", "/api/ingest", json.dumps(spans))[0] == 200
+    status, body = _request("GET", "/api/traces/t1")
+    assert status == 200
+    assert [sp["depth"] for sp in body["spans"]] == [0, 1]
+
+
+def test_list_log_target_is_ignored(fresh_engine):
+    log = {"service": "api", "kind": "log", "level": "ERROR", "message": "boom", "labels": {"target": ["db"]}}
+    assert _request("POST", "/api/ingest", json.dumps([log]))[0] == 200
+    assert main.engine.sig["api"].own_err == 1    # counted as the service's own error
