@@ -12,6 +12,7 @@ reports.py) only turns the evidence into plain English; it never decides.
 from __future__ import annotations
 
 import itertools
+import math
 import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -27,6 +28,17 @@ PATTERNS = [
     ("slow_query", re.compile(r"slow query|query timeout")),
 ]
 BLAME_RE = re.compile(r"call to ([\w-]+) failed|slow upstream ([\w-]+)")
+
+
+def _start_ms(v) -> float:
+    """A span's start offset as a finite float. Labels come from clients unchecked, and the
+    trace endpoints add it to the duration, so "abc" or null must not be stored as is."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return f if math.isfinite(f) else 0.0
+
 
 SIGNATURES = {
     "process_crash": ("restart", "Restart {s}", "Process crashed: exit 137, health checks refused"),
@@ -215,7 +227,7 @@ class Engine:
                         if len(self.trace_ids) > 80:
                             self.traces.pop(self.trace_ids.popleft(), None)
                     self.traces[tid].append({"service": svc, "id": labels.get("span_id"),
-                                             "parent": labels.get("parent_span"), "start": labels.get("start_ms", 0.0),
+                                             "parent": labels.get("parent_span"), "start": _start_ms(labels.get("start_ms", 0.0)),
                                              "dur": float(e.get("value", 0.0)), "status": labels.get("status", "ok")})
                 parent = labels.get("parent")
                 if parent:
