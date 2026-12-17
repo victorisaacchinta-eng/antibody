@@ -116,6 +116,12 @@ def explain(inc: Incident, eng: Engine) -> dict:
             "ai": False}
 
 
+def _cell(text) -> str:
+    """Make client text safe inside a markdown table cell: a | would start a new
+    column and a line break would end the row."""
+    return " ".join(str(text).replace("|", "\\|").splitlines())
+
+
 def postmortem(inc: Incident, eng: Engine) -> str:
     top = inc.causes[0] if inc.causes else None
     dur = (inc.resolved_at or eng.now) - inc.opened_at
@@ -151,7 +157,7 @@ def postmortem(inc: Incident, eng: Engine) -> str:
     md += ["", "## Remediation", ""]
     md += [f"- {_t(r['ts'])}: {r['by']} ran `{r['action']}` on {r['service']}" for r in inc.remediations] or ["- none recorded"]
     md += ["", "## Timeline", "", "| Time | Source | Event |", "| --- | --- | --- |"]
-    md += [f"| {_t(e['ts'])} | {e['actor']} | {e['message']} |" for e in inc.timeline]
+    md += [f"| {_t(e['ts'])} | {_cell(e['actor'])} | {_cell(e['message'])} |" for e in inc.timeline]
     md += ["", "## Follow-ups", "",
            f"- [ ] Add an alert on the leading signal for {top['service'] if top else 'the root service'} so it pages before callers do",
            "- [ ] Review whether callers need a circuit breaker or timeout on this dependency",
