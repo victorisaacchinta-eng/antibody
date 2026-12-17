@@ -62,3 +62,19 @@ def test_explain_falls_back_to_template_when_llm_call_fails(monkeypatch):
     assert out["ai"] is False
     assert out["source"] == "template (LLM unavailable: TimeoutError)"
     assert out["text"] == reports.template_explanation(inc, eng)
+
+
+def _timeline_rows(md):
+    rows = md.split("| --- | --- | --- |\n", 1)[1].split("\n\n", 1)[0]
+    return rows.splitlines()
+
+
+def test_postmortem_timeline_escapes_pipes_and_line_breaks():
+    inc = _incident(timeline=[
+        {"ts": 1000.0, "actor": "detector", "message": "abnormal behaviour on a|b"},
+        {"ts": 1005.0, "actor": "human", "message": "resolved by ops: restarted db\nthen cleared the queue"},
+    ])
+    rows = _timeline_rows(reports.postmortem(inc, Engine()))
+    assert len(rows) == 2
+    assert rows[0].endswith("| detector | abnormal behaviour on a\\|b |")
+    assert rows[1].endswith("| human | resolved by ops: restarted db then cleared the queue |")
