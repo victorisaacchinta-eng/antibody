@@ -28,3 +28,33 @@ def test_token_is_bound_to_device():
     with pytest.raises(HTTPException) as e:
         lt._session(None, "dev_12345678")
     assert e.value.status_code == 401
+
+
+def test_sample_masks_every_credential_header():
+    tok = "tok_abcdefghijklmnopqrstuvwxyz"
+    shown = lt._mask_headers({
+        "Authorization": f"Bearer {tok}",
+        "X-Device-Token": "dev_12345678",
+        "X-Api-Key": "key_live_0123456789",
+        "Cookie": "session=s3cr3t-cookie-value",
+        "X-Auth": "auth_0123456789",
+        "X-Client-Secret": "shh_0123456789",
+        "X-Password": "hunter2-hunter2",
+        "X-Trace": f"run {tok}",
+        "Content-Type": "application/json",
+    }, tok)
+    assert shown["Authorization"] == "Bearer tok_ab…uvwxyz"
+    assert shown["X-Device-Token"] == "dev_…5678"
+    assert shown["X-Api-Key"] == "key_…6789"
+    assert shown["Cookie"] == "sess…alue"
+    assert shown["X-Trace"] == "run tok_ab…uvwxyz"
+    assert shown["Content-Type"] == "application/json"
+    raw = ("key_live_0123456789", "s3cr3t-cookie-value", "auth_0123456789",
+           "shh_0123456789", "hunter2-hunter2", tok)
+    assert not any(secret in v for v in shown.values() for secret in raw)
+
+
+def test_sample_header_names_match_case_insensitively():
+    shown = lt._mask_headers({"x-API-KEY": "key_0123456789", "AUTHORIZATION": "Basic dXNlcjpwYXNzd29yZA=="})
+    assert shown["x-API-KEY"] == "key_…6789"
+    assert shown["AUTHORIZATION"] == "Basic dXNlcj…9yZA=="
