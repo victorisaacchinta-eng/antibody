@@ -74,6 +74,12 @@ def mask(v: str, keep: int = 4) -> str:
 _SECRET_HEADER_PARTS = ("token", "key", "secret", "auth", "cookie", "password")
 
 
+def _hide(v: str, keep: int = 4) -> str:
+    # mask() returns short values whole, which is fine for display but not for
+    # a secret: a 6 character API key would be shown in clear.
+    return mask(v, keep) if len(v) > keep * 2 else ("…" if v else v)
+
+
 def _mask_headers(hdrs: dict[str, str], token: str = "") -> dict[str, str]:
     """Copy of hdrs that is safe to return in the run sample.
 
@@ -85,11 +91,11 @@ def _mask_headers(hdrs: dict[str, str], token: str = "") -> dict[str, str]:
         name = h.lower()
         if name == "authorization" and " " in v:
             scheme, _, cred = v.partition(" ")
-            out[h] = f"{scheme} {mask(cred, 6)}"
+            out[h] = f"{scheme} {_hide(cred, 6)}"
         elif any(part in name for part in _SECRET_HEADER_PARTS):
-            out[h] = mask(v)
+            out[h] = _hide(v)
         elif token and token in v:
-            out[h] = v.replace(token, mask(token, 6))
+            out[h] = v.replace(token, _hide(token, 6))
         else:
             out[h] = v
     return out
