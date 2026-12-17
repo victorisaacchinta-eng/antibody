@@ -58,3 +58,8 @@ def test_sample_header_names_match_case_insensitively():
     shown = lt._mask_headers({"x-API-KEY": "key_0123456789", "AUTHORIZATION": "Basic dXNlcjpwYXNzd29yZA=="})
     assert shown["x-API-KEY"] == "key_…6789"
     assert shown["AUTHORIZATION"] == "Basic dXNlcj…9yZA=="
+
+
+def test_sample_hides_short_secrets_completely():
+    shown = lt._mask_headers({"X-Api-Key": "abc123", "Authorization": "Bearer short", "X-Auth": ""})
+    assert shown == {"X-Api-Key": "…", "Authorization": "Bearer …", "X-Auth": ""}
