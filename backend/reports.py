@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.request
 from datetime import datetime
 
@@ -122,6 +123,14 @@ def _cell(text) -> str:
     return " ".join(str(text).replace("|", "\\|").splitlines())
 
 
+def _fenced(lines: list[str]) -> list[str]:
+    """Wrap log lines in a code fence longer than any backtick run inside them,
+    so a sample containing ``` cannot close the block early."""
+    longest = max((len(r) for line in lines for r in re.findall(r"`+", line)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return [fence, *lines, fence]
+
+
 def postmortem(inc: Incident, eng: Engine) -> str:
     top = inc.causes[0] if inc.causes else None
     dur = (inc.resolved_at or eng.now) - inc.opened_at
@@ -151,7 +160,7 @@ def postmortem(inc: Incident, eng: Engine) -> str:
                "", f"Why this confidence: {v.get('reason', '')}.", ""]
         md += [f"- {e}" for e in top["evidence"]]
         if top["samples"]:
-            md += ["", "Representative log lines:", "", "```"] + top["samples"] + ["```"]
+            md += ["", "Representative log lines:", ""] + _fenced(top["samples"])
         md += ["", "Other suspects considered:", ""]
         md += [f"- {c['service']}: score {c['score']:.2f} ({c['signature_label'].lower()})" for c in inc.causes[1:]] or ["- none"]
     md += ["", "## Remediation", ""]
