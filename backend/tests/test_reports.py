@@ -78,3 +78,21 @@ def test_postmortem_timeline_escapes_pipes_and_line_breaks():
     assert len(rows) == 2
     assert rows[0].endswith("| detector | abnormal behaviour on a\\|b |")
     assert rows[1].endswith("| human | resolved by ops: restarted db then cleared the queue |")
+
+
+def test_postmortem_log_samples_cannot_close_their_fence():
+    cause = _cause("db", 0.83)
+    cause["samples"] = ["ERROR plain line", "ERROR payload ```json {} ``` end", "ERROR ```` four"]
+    inc = _incident(causes=[cause], verdict={"label": "HIGH", "abstain": False, "reason": "clear margin"})
+    md = reports.postmortem(inc, Engine())
+    block = md.split("Representative log lines:\n\n", 1)[1].split("\n\nOther suspects", 1)[0].splitlines()
+    assert block[0] == block[-1] == "`````"
+    assert block[1:-1] == cause["samples"]
+
+
+def test_postmortem_plain_samples_keep_a_three_backtick_fence():
+    cause = _cause("db", 0.83)
+    cause["samples"] = ["ERROR connection refused"]
+    inc = _incident(causes=[cause], verdict={"label": "HIGH", "abstain": False, "reason": "clear margin"})
+    md = reports.postmortem(inc, Engine())
+    assert "Representative log lines:\n\n```\nERROR connection refused\n```\n" in md
