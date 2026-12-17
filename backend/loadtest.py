@@ -69,6 +69,32 @@ def mask(v: str, keep: int = 4) -> str:
     return v if len(v) <= keep * 2 else f"{v[:keep]}…{v[-keep:]}"
 
 
+# Header names that carry credentials. Matched as substrings, case insensitive,
+# so X-Api-Key, X-Auth, Set-Cookie and X-Client-Secret are all caught.
+_SECRET_HEADER_PARTS = ("token", "key", "secret", "auth", "cookie", "password")
+
+
+def _mask_headers(hdrs: dict[str, str], token: str = "") -> dict[str, str]:
+    """Copy of hdrs that is safe to return in the run sample.
+
+    Credential headers are masked; Authorization keeps its scheme ("Bearer").
+    Any other header carrying the session token has the token masked too.
+    """
+    out = {}
+    for h, v in hdrs.items():
+        name = h.lower()
+        if name == "authorization" and " " in v:
+            scheme, _, cred = v.partition(" ")
+            out[h] = f"{scheme} {mask(cred, 6)}"
+        elif any(part in name for part in _SECRET_HEADER_PARTS):
+            out[h] = mask(v)
+        elif token and token in v:
+            out[h] = v.replace(token, mask(token, 6))
+        else:
+            out[h] = v
+    return out
+
+
 def _session(authorization: str | None, device: str | None) -> dict:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "missing bearer token")
@@ -252,8 +278,7 @@ def _run(run: dict, cfg: RunCfg, base: str) -> None:
             row["ok" if 200 <= code < 300 else "err"] += 1
             row["ms"] += ms
             if run["sample"] is None and 200 <= code < 300:
-                shown = {h: (("Bearer " + mask(vars.get("token", ""), 6)) if h.lower() == "authorization"
-                             else (mask(v) if "token" in h.lower() else v)) for h, v in hdrs.items()}
+                shown = _mask_headers(hdrs, vars.get("token", ""))
                 run["sample"] = {"method": cfg.request.method, "url": url, "headers": shown,
                                  "body": body, "status": code, "response": text[:600]}
 
