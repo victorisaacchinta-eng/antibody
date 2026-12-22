@@ -336,10 +336,11 @@ def get_trace(tid: str):
         spans = [dict(sp) for sp in engine.traces.get(tid, [])]
     if not spans:
         raise HTTPException(404, "trace not in recent window")
-    by_id = {sp["id"]: sp for sp in spans}
+    # a span sent without span_id is stored with id None; keep it out, or every root (parent None) finds it
+    by_id = {sp["id"]: sp for sp in spans if sp["id"] is not None}
     for sp in spans:
         d, p = 0, sp["parent"]
-        while p in by_id and d < 20:
+        while p is not None and p in by_id and d < 20:
             d, p = d + 1, by_id[p]["parent"]
         sp["depth"] = d
     spans.sort(key=lambda sp: (sp["start"], sp["depth"]))
