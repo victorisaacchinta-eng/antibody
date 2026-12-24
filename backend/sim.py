@@ -97,10 +97,13 @@ class World:
 
     def inject(self, service: str, fault: str, now: float) -> list[dict]:
         s = self.services[service]
+        already_bad = s.active_fault == "bad_deploy"
         s.active_fault, s.fault_started_at, s.crash_logged = fault, now, False
         events = []
         if fault == "bad_deploy":
-            s.prev_version = s.version
+            # a deploy on top of a bad one keeps the last good release as the rollback target
+            if not already_bad:
+                s.prev_version = s.version
             major, minor, patch = s.version[1:].split(".")
             s.version = f"v{major}.{minor}.{int(patch) + 1}"
             events.append(_event(now, service, "event", "deploy", message=f"deployed {service} {s.version}",
