@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 import time
 from pathlib import Path
@@ -25,6 +26,8 @@ import loadtest
 import reports
 from engine import Engine, SIGNATURES
 from sim import FAULT_TYPES, SERVICES, World
+
+log = logging.getLogger("antibody")
 
 app = FastAPI(title="Antibody", version="0.4")
 
@@ -103,16 +106,27 @@ def detail(i) -> dict:
 sockets: set[WebSocket] = set()
 
 
-async def loop():
-    while True:
-        now = time.time()
+def _step(now: float) -> dict | None:
+    """Advance the simulation one tick and return the dashboard payload, or None if the tick failed.
+
+    An exception here must not reach loop(): it would end the task and freeze the dashboard for good.
+    """
+    try:
         with lock:
             engine.ingest(world.tick(now))
             engine.tick(now)
             for k in [k for k, v in injected.items() if world.services[k].active_fault is None]:
                 injected.pop(k)
-            payload = state()
-        for ws in list(sockets):
+            return state()
+    except Exception:
+        log.exception("simulation tick failed, retrying on the next one")
+        return None
+
+
+async def loop():
+    while True:
+        payload = _step(time.time())
+        for ws in list(sockets) if payload is not None else ():
             try:
                 await ws.send_json(payload)
             except Exception:
