@@ -1,5 +1,10 @@
 """Load-test helpers: templating, header parsing, percentiles, auth rules."""
 
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
 import pytest
 from fastapi import HTTPException
 
@@ -63,3 +68,29 @@ def test_sample_header_names_match_case_insensitively():
 def test_sample_hides_short_secrets_completely():
     shown = lt._mask_headers({"X-Api-Key": "abc123", "Authorization": "Bearer short", "X-Auth": ""})
     assert shown == {"X-Api-Key": "…", "Authorization": "Bearer …", "X-Auth": ""}
+
+
+def test_two_starts_at_once_begin_only_one_run(monkeypatch):
+    runs, both_in = {}, threading.Barrier(2, timeout=5)
+    monkeypatch.setattr(lt, "RUNS", runs)
+    monkeypatch.setattr(lt, "_run", lambda *args: None)    # never finishes, so it stays "running"
+
+    def run_id():
+        both_in.wait()          # hold both requests inside start() before either run is stored
+        return real_uuid4()
+
+    real_uuid4 = uuid.uuid4
+    monkeypatch.setattr(lt.uuid, "uuid4", run_id)
+    cfg = lt.RunCfg(users=[{"name": "A", "email": "a@b.co", "device_token": "dev_12345678"}])
+    request = SimpleNamespace(url=SimpleNamespace(port=8000))
+
+    def click(_):
+        try:
+            lt.start(cfg, request)
+            return 200
+        except HTTPException as e:
+            return e.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(click, range(2))) == [200, 409]
+    assert len(runs) == 1

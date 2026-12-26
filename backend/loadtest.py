@@ -344,8 +344,6 @@ def start(cfg: RunCfg, request: Request):
     total = len(cfg.users) * cfg.requests_per_user
     if total > MAX_TOTAL:
         raise HTTPException(400, f"max {MAX_TOTAL} requests per run (you asked for {total})")
-    if any(r["state"] == "running" for r in RUNS.values()):
-        raise HTTPException(409, "a load test is already running")
     target = cfg.target.strip().rstrip("/")
     if target:
         if not re.match(r"^https?://", target):
@@ -363,9 +361,12 @@ def start(cfg: RunCfg, request: Request):
            "users": [{"name": u.name, "email": u.email, "device": mask(u.device_token),
                       "token": "n/a" if not cfg.auth.enabled else "pending",
                       "sent": 0, "ok": 0, "err": 0, "ms": 0.0} for u in cfg.users]}
-    RUNS[rid] = run
-    for old in list(RUNS)[:-5]:
-        RUNS.pop(old, None)
+    with _runs_lock:  # check and insert together, or two clicks at once both start a run
+        if any(r["state"] == "running" for r in RUNS.values()):
+            raise HTTPException(409, "a load test is already running")
+        RUNS[rid] = run
+        for old in list(RUNS)[:-5]:
+            RUNS.pop(old, None)
     threading.Thread(target=_run, args=(run, cfg, base), daemon=True).start()
     return {"id": rid, "total": total}
 
