@@ -230,15 +230,31 @@ _runs_lock = threading.Lock()
 MAX_TOTAL = 2000
 
 
+def _external_allowed() -> bool:
+    return os.environ.get("ANTIBODY_ALLOW_EXTERNAL_LOADTEST") == "1"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Report a 3xx as the response instead of requesting its Location."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_stay_here = urllib.request.build_opener(_NoRedirect)
+
+
 def _call(method: str, url: str, headers: dict, body: str | None) -> tuple[int, float, str]:
     data = body.encode() if body and method != "GET" else None
     h = {"User-Agent": "Antibody-LoadTest/1.0", "Accept": "application/json, */*", **headers}
     if data is not None:
         h.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=h, method=method)
+    # A redirect can point at another host, which would get past the external target check in start().
+    send = urllib.request.urlopen if _external_allowed() else _stay_here.open
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with send(req, timeout=10) as r:
             text = r.read(4000).decode(errors="replace")
             return r.status, (time.perf_counter() - t0) * 1000, text
     except urllib.error.HTTPError as e:
@@ -348,7 +364,7 @@ def start(cfg: RunCfg, request: Request):
     if target:
         if not re.match(r"^https?://", target):
             raise HTTPException(400, "target must start with http:// or https://")
-        if os.environ.get("ANTIBODY_ALLOW_EXTERNAL_LOADTEST") != "1":
+        if not _external_allowed():
             raise HTTPException(403, "external targets are disabled on this server; run locally with "
                                      "ANTIBODY_ALLOW_EXTERNAL_LOADTEST=1")
         base = target
