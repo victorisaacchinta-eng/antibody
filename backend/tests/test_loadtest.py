@@ -3,6 +3,7 @@
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -94,3 +95,44 @@ def test_two_starts_at_once_begin_only_one_run(monkeypatch):
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(click, range(2))) == [200, 409]
     assert len(runs) == 1
+
+
+@pytest.fixture
+def serve():
+    """Start local servers that record the headers of each request they get."""
+    servers = []
+
+    def _serve(status, location=None):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(dict(self.headers))
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        servers.append(srv)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{srv.server_port}", seen
+
+    yield _serve
+    for srv in servers:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.parametrize("flag, code, hits", [(None, 307, 0), ("1", 200, 1)])
+def test_redirect_is_followed_only_when_external_targets_are_allowed(monkeypatch, serve, flag, code, hits):
+    monkeypatch.delenv("ANTIBODY_ALLOW_EXTERNAL_LOADTEST", raising=False)
+    if flag:
+        monkeypatch.setenv("ANTIBODY_ALLOW_EXTERNAL_LOADTEST", flag)
+    other, seen = serve(200)
+    here, _ = serve(307, location=other + "/")
+    assert lt._call("GET", here + "/", {}, None)[0] == code
+    assert len(seen) == hits
