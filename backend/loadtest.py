@@ -246,6 +246,9 @@ _stay_here = urllib.request.build_opener(_NoRedirect)
 
 def _call(method: str, url: str, headers: dict, body: str | None) -> tuple[int, float, str]:
     data = body.encode() if body and method != "GET" else None
+    if not _external_allowed():
+        # The request always goes to this server, so a Host naming another site is only useful for spoofing.
+        headers = {k: v for k, v in headers.items() if k.lower() != "host"}
     h = {"User-Agent": "Antibody-LoadTest/1.0", "Accept": "application/json, */*", **headers}
     if data is not None:
         h.setdefault("Content-Type", "application/json")
