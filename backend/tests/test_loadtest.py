@@ -136,3 +136,14 @@ def test_redirect_is_followed_only_when_external_targets_are_allowed(monkeypatch
     here, _ = serve(307, location=other + "/")
     assert lt._call("GET", here + "/", {}, None)[0] == code
     assert len(seen) == hits
+
+
+@pytest.mark.parametrize("flag, spoofed", [(None, False), ("1", True)])
+def test_custom_host_header_is_sent_only_when_external_targets_are_allowed(monkeypatch, serve, flag, spoofed):
+    monkeypatch.delenv("ANTIBODY_ALLOW_EXTERNAL_LOADTEST", raising=False)
+    if flag:
+        monkeypatch.setenv("ANTIBODY_ALLOW_EXTERNAL_LOADTEST", flag)
+    here, seen = serve(200)
+    lt._call("GET", here + "/", {"hOsT": "other.example", "X-Trace": "t1"}, None)
+    assert seen[0]["Host"] == ("other.example" if spoofed else here.removeprefix("http://"))
+    assert seen[0]["X-Trace"] == "t1"
